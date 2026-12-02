@@ -12,7 +12,14 @@ import {
   type ForgeResponse,
   type PluginMetadata,
 } from '@archon/forge/operations';
-import { gitlabErrorDetail, parseRemote, parseSubjectUrl, type Fetch, type Sleep } from './api';
+import {
+  configuredHost,
+  gitlabErrorDetail,
+  parseRemote,
+  parseSubjectUrl,
+  type Fetch,
+  type Sleep,
+} from './api';
 import { handleGitLabChecksCommit, handleGitLabChecksLogs, handleGitLabChecksState } from './checks';
 import { handleGitLabWorkItemComments } from './comments';
 import {
@@ -98,6 +105,22 @@ export const gitlabPluginMetadata = {
   },
 } satisfies PluginMetadata;
 
+/**
+ * The metadata this invocation reports. With `--api-origin`, the invocation serves one
+ * self-managed instance: Archon discovers it beside any plain install of the same binary, so it
+ * takes its own name (`gitlab-<host>`) and claims only that host, never `gitlab.com`. Archon
+ * refuses two plugins with one name or one host claim.
+ */
+export function currentPluginMetadata(): PluginMetadata {
+  const host = configuredHost();
+  if (!host) return gitlabPluginMetadata;
+  return {
+    ...gitlabPluginMetadata,
+    name: `gitlab-${host.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`,
+    hosts: [host],
+  };
+}
+
 export interface GitLabOperationOptions {
   readonly token: string | undefined;
   readonly fetch?: Fetch;
@@ -147,7 +170,13 @@ function resolveGitLab(remote: string | null, web: boolean): ResolveValue {
   const subject = web ? parseSubjectUrl(remote) : null;
   const repo = web ? subject?.repo : parseRemote(remote);
   if (!repo) return { kind: 'none', forge: 'none' };
-  const resolved = { kind: 'resolved' as const, forge: 'gitlab', repo, plugin: gitlabPluginMetadata };
+  const plugin = currentPluginMetadata();
+  const resolved = {
+    kind: 'resolved' as const,
+    forge: 'gitlab',
+    repo,
+    plugin: { name: plugin.name, version: plugin.version },
+  };
   return subject ? { ...resolved, subject: subject.subject } : resolved;
 }
 

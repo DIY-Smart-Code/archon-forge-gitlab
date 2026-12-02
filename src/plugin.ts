@@ -5,7 +5,8 @@
  * on stdout. The host passes the selected credential as `ARCHON_FORGE_TOKEN`.
  */
 import { forgeRequestSchema, type ForgeResponse } from '@archon/forge/operations';
-import { gitlabPluginMetadata, handleGitLabOperation } from './operations';
+import { configureApiOrigin } from './api';
+import { currentPluginMetadata, handleGitLabOperation } from './operations';
 
 /**
  * Write one JSON document to stdout and wait until the pipe has taken it, so a large response
@@ -24,13 +25,26 @@ function invalidRequest(operationId: string, message: string): ForgeResponse {
   return { operationId, ok: false, error: { kind: 'invalid_request', message } };
 }
 
+/** Leading `--api-origin=<url>` options, which `forge.hosts.<host>.args` places before the operation. */
+const API_ORIGIN = '--api-origin=';
+
 export async function runGitLabPlugin(
-  args: readonly string[],
+  argv: readonly string[],
   readStdin: () => Promise<string> = () => Bun.stdin.text(),
   env: NodeJS.ProcessEnv = process.env
 ): Promise<number> {
+  let args = argv;
+  while (args[0]?.startsWith(API_ORIGIN)) {
+    try {
+      configureApiOrigin(args[0].slice(API_ORIGIN.length));
+    } catch (cause) {
+      await respond(invalidRequest('invalid', cause instanceof Error ? cause.message : String(cause)));
+      return 1;
+    }
+    args = args.slice(1);
+  }
   if (args.length === 1 && args[0] === 'metadata') {
-    await respond(gitlabPluginMetadata);
+    await respond(currentPluginMetadata());
     return 0;
   }
 

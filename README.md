@@ -52,19 +52,32 @@ archon forge check --json --data '{"repo":{"host":"gitlab.com","path":"group/pro
 
 ### Self-managed GitLab
 
-The plugin claims `gitlab.com`. Map your own instance to it in `~/.archon/config.yaml`:
+The installed plugin claims `gitlab.com`. For your own instance, add a host mapping in
+`~/.archon/config.yaml` that runs the same binary with `--api-origin`:
 
 ```yaml
 forge:
   hosts:
-    gitlab.example.com:
-      plugin: gitlab
-      token_env: GITLAB_EXAMPLE_TOKEN # optional; defaults to GITLAB_TOKEN / GITLAB_ACCESS_TOKEN
+    gitlab.example.com:                # the host exactly as your git remotes name it (host[:port])
+      plugin: gitlab-gitlab-example-com
+      command: /home/me/.archon/plugins/archon-forge-gitlab   # absolute path; .exe on Windows
+      args: ["--api-origin=https://gitlab.example.com"]
+      token_env: GITLAB_EXAMPLE_TOKEN  # optional; defaults to GITLAB_TOKEN / GITLAB_ACCESS_TOKEN
 ```
 
-The instance must serve its API over HTTPS at `https://<host>/api/v4`. Archon passes no API
-origin to non-GitHub plugins, so plain HTTP and installs under a relative URL path
-(`https://example.com/gitlab`) are not supported.
+- `--api-origin` is where GitLab is served. It may be plain HTTP
+  (`http://192.168.1.49`) or sit under a relative URL root
+  (`https://example.com/gitlab`). The API is then `<origin>/api/v4`.
+- With `--api-origin`, the binary acts as a separate plugin for that one instance. It is named
+  `gitlab-<host>` (lowercase, every run of other characters turned into `-`, so
+  `192.168.1.49` becomes `gitlab-192-168-1-49`) and claims only that host, so `plugin:` must
+  use that name. Archon refuses two plugins with the same name or host. That is why the plain
+  install (for gitlab.com) and any number of mapped instances can run side by side.
+- `archon forge check --json --data '{"host":"gitlab.example.com","operations":["pr.view"]}'`
+  shows which plugin serves the host and whether the token resolves.
+
+Archon passes no API address to non-GitHub plugins. That is why the origin travels as an
+argument from your own config, never from repository config.
 
 ## How GitLab maps onto the contract
 
@@ -101,9 +114,17 @@ bun run scripts/live-read-smoke.ts         # every read against a real public gi
 bun run build                              # dist/archon-forge-gitlab-<os>-<arch>[.exe]
 ```
 
-The live smoke test never writes. Without `GITLAB_TOKEN` it calls anonymously, and gitlab.com
-then refuses the endpoints that need a signed-in user (notes, discussions, labels, job logs).
-Set the token to cover them.
+The live read smoke test never writes. Without `GITLAB_TOKEN` it calls anonymously, and
+gitlab.com then refuses the endpoints that need a signed-in user (notes, discussions, labels,
+job logs). Set the token to cover them.
+
+`scripts/live-write-smoke.ts` runs every write, plus the reads that verify them, against a
+project you name, and **it writes**. Use a test project. It works on fresh `archon-smoke-*`
+branches and merges into a scratch branch, never the default branch:
+
+```sh
+GITLAB_TOKEN=... bun run scripts/live-write-smoke.ts <host> <group/project> [--api-origin=<url>]
+```
 
 To try a local build with Archon, copy the binary into `ARCHON_HOME/plugins/` as
 `archon-forge-gitlab` (`.exe` on Windows).

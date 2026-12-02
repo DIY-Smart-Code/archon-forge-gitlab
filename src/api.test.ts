@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import {
   GitLabError,
+  clearApiOrigin,
+  configureApiOrigin,
   gitlabCount,
   gitlabPages,
   gitlabRequest,
@@ -166,4 +168,44 @@ describe('pagination', () => {
     const gitlab = fakeGitLab([['GET /items', { body: [1] }]]);
     expect(await gitlabCount(gitlab.fetch, 't', 'https://gitlab.com/api/v4/items')).toBeNull();
   });
+});
+
+describe('--api-origin', () => {
+  afterEach(() => clearApiOrigin());
+
+  test('an HTTP instance is reached at its configured origin', () => {
+    configureApiOrigin('http://192.0.2.10');
+    expect(location({ host: '192.0.2.10', path: 'team/app' })).toMatchObject({
+      api: 'http://192.0.2.10/api/v4',
+      webProject: 'http://192.0.2.10/team/app',
+    });
+    expect(parseRemote('http://192.0.2.10/team/app.git')).toEqual({ host: '192.0.2.10', path: 'team/app' });
+  });
+
+  test('an instance under a relative URL root keeps the root out of project paths', () => {
+    configureApiOrigin('https://code.example.test:8443/gitlab/');
+    const repo = { host: 'code.example.test:8443', path: 'team/app' };
+    expect(location(repo).api).toBe('https://code.example.test:8443/gitlab/api/v4');
+    expect(parseRemote('https://code.example.test:8443/gitlab/team/app.git')).toEqual(repo);
+    expect(parseRemote('https://code.example.test:8443/elsewhere/app.git')).toBeNull();
+    expect(
+      parseSubjectUrl('https://code.example.test:8443/gitlab/team/app/-/merge_requests/3')
+    ).toEqual({ repo, subject: { kind: 'pr', number: 3 } });
+  });
+
+  test('other hosts stay on HTTPS', () => {
+    expect(location({ host: 'gitlab.com', path: 'group/app' }).api).toBe('https://gitlab.com/api/v4');
+  });
+
+  test('may be given once per process', () => {
+    configureApiOrigin('http://192.0.2.10');
+    expect(() => configureApiOrigin('http://192.0.2.11')).toThrow('once');
+  });
+
+  test.each(['ftp://x.test', 'http://u:p@x.test', 'http://x.test/?a=1', 'not a url'])(
+    'refuses %s',
+    value => {
+      expect(() => configureApiOrigin(value)).toThrow();
+    }
+  );
 });

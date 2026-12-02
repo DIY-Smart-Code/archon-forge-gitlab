@@ -6,6 +6,7 @@ import {
 } from '@archon/forge/operations';
 import { gitlabPluginMetadata, handleGitLabOperation } from './operations';
 import { runGitLabPlugin } from './plugin';
+import { clearApiOrigin } from './api';
 
 let written: string[] = [];
 let spy: ReturnType<typeof spyOn>;
@@ -17,7 +18,10 @@ beforeEach(() => {
     return true;
   }) as typeof process.stdout.write);
 });
-afterEach(() => spy.mockRestore());
+afterEach(() => {
+  spy.mockRestore();
+  clearApiOrigin();
+});
 
 const output = (): unknown => JSON.parse(written.join(''));
 
@@ -139,4 +143,38 @@ test('the advertised capabilities are exactly the dispatcher operations plus cap
   const ops = new Set(forgeRequestSchema.options.map(option => option.shape.op.value));
   const extra = gitlabPluginMetadata.capabilities.filter(capability => !ops.has(capability as never));
   expect(extra.sort()).toEqual(['pr.view:any-state', 'resolve:subject']);
+});
+
+describe('--api-origin argument', () => {
+  test('names its own instance: a distinct plugin name claiming only that host', async () => {
+    expect(await runGitLabPlugin(['--api-origin=http://198.51.100.7:8929', 'metadata'])).toBe(0);
+    const metadata = pluginMetadataSchema.parse(output());
+    expect(metadata).toMatchObject({ forge: 'gitlab', name: 'gitlab-198-51-100-7-8929', hosts: ['198.51.100.7:8929'] });
+    expect(metadata.capabilities).toEqual(gitlabPluginMetadata.capabilities);
+  });
+
+  test('is applied before the operation', async () => {
+    const code = await runGitLabPlugin(
+      ['--api-origin=http://198.51.100.7:8929', 'op', 'resolve'],
+      async () =>
+        JSON.stringify({ operationId: 'o1', op: 'resolve', remote: 'http://198.51.100.7:8929/team/app.git' }),
+      {}
+    );
+    expect(code).toBe(0);
+    expect(output()).toMatchObject({
+      ok: true,
+      result: {
+        value: {
+          kind: 'resolved',
+          repo: { host: '198.51.100.7:8929', path: 'team/app' },
+          plugin: { name: 'gitlab-198-51-100-7-8929' },
+        },
+      },
+    });
+  });
+
+  test('an invalid origin fails with invalid_request', async () => {
+    expect(await runGitLabPlugin(['--api-origin=ftp://nope', 'metadata'])).toBe(1);
+    expect(output()).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
+  });
 });

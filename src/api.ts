@@ -75,9 +75,58 @@ export interface ProjectLocation {
 }
 
 /**
- * GitLab is reached over HTTPS at the repository's own host. The host process passes no API
- * origin to a non-GitHub plugin, so a self-managed instance must serve the API at
- * `https://<host>/api/v4`.
+ * Instances not served at `https://<host>`, keyed by their `host[:port]`. Archon passes no API
+ * origin to a non-GitHub plugin, so an operator names one with `--api-origin=<url>` in the
+ * plugin's `args` under `forge.hosts` in their own Archon config (never repository config).
+ * Filled once by the executable's argument parsing, before any operation runs.
+ */
+const configuredOrigins = new Map<string, string>();
+
+/**
+ * Accept `--api-origin=<url>`: an HTTP(S) base URL with an optional path for an instance under a
+ * relative URL root, and no credentials, query or fragment. It applies to the repository host
+ * equal to the URL's `host[:port]`.
+ */
+export function configureApiOrigin(value: string): void {
+  if (configuredOrigins.size > 0) {
+    // One invocation serves one instance: its metadata names and claims that instance alone.
+    throw new Error('--api-origin may be given once');
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`--api-origin is not a URL: ${value}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('--api-origin must be an http:// or https:// URL');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('--api-origin must not contain credentials, a query or a fragment');
+  }
+  const base = `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
+  configuredOrigins.set(url.host.toLowerCase(), base);
+}
+
+/** Forget the configured origin. Only tests call it; the executable configures once per process. */
+export function clearApiOrigin(): void {
+  configuredOrigins.clear();
+}
+
+/** The `host[:port]` the invocation was configured for with `--api-origin`, if any. */
+export function configuredHost(): string | undefined {
+  return [...configuredOrigins.keys()][0];
+}
+
+/** The relative URL root of a configured instance, such as `/gitlab`, or '' for none. */
+export function configuredRoot(host: string): string {
+  const base = configuredOrigins.get(host.toLowerCase());
+  return base ? new URL(base).pathname.replace(/\/+$/, '') : '';
+}
+
+/**
+ * GitLab is reached at `https://<host>` unless `--api-origin` configured the host otherwise; the
+ * API is `<base>/api/v4`.
  */
 export function location(repo: RepoRef): ProjectLocation {
   const path = projectPath(repo.path);
@@ -88,7 +137,7 @@ export function location(repo: RepoRef): ProjectLocation {
     );
   }
   const host = validateHost(repo.host);
-  const web = `https://${host}`;
+  const web = configuredOrigins.get(host.toLowerCase()) ?? `https://${host}`;
   return {
     api: `${web}/api/v4`,
     web,
@@ -295,10 +344,13 @@ function parseUrlRemote(value: string): RepoRef | null {
     return null;
   }
   if (decoded.includes('\\')) return null;
-  const path = projectPath(decoded);
-  if (!path) return null;
   // An SSH remote's port belongs to the SSH transport, not the HTTPS API.
   const forgeHost = url.protocol === 'ssh:' ? url.hostname.toLowerCase() : host.toLowerCase();
+  // An instance under a relative URL root serves projects below it over HTTP(S).
+  const root = url.protocol === 'ssh:' ? '' : configuredRoot(forgeHost);
+  if (root && !decoded.startsWith(`${root}/`)) return null;
+  const path = projectPath(root ? decoded.slice(root.length) : decoded);
+  if (!path) return null;
   return { host: forgeHost, path };
 }
 
