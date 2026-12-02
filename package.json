@@ -1,0 +1,27 @@
+{
+  "name": "archon-forge-gitlab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GitLab forge plugin for Archon",
+  "license": "MIT",
+  "main": "./src/plugin.ts",
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "build:checksums": "bun run scripts/build.ts --checksums",
+    "type-check": "tsc --noEmit",
+    "test": "bun test ./src",
+    "vendor": "bun run scripts/vendor-contract.ts",
+    "vendor:check": "bun run scripts/vendor-contract.ts --check"
+  },
+  "workspaces": ["vendor/*"],
+  "dependencies": {
+    "@archon/forge": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": { "bun": ">=1.3.0" }
+}

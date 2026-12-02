@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "forge",
+  "name": "forge-gitlab",
+  "description": "GitLab (gitlab.com and self-managed) merge requests, issues, pipelines, reviews, labels and head-pinned merges for Archon workflows.",
+  "executable": "archon-forge-gitlab",
+  "compatibility": { "archon": ">=0.18.0" }
+}
