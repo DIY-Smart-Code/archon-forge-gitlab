@@ -38,9 +38,15 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 const work = join(root, '.contract');
 const checkout = join(work, 'archon');
 await mkdir(checkout, { recursive: true });
-const head = await git(checkout, 'rev-parse', 'HEAD').catch(() => '');
+// Ask only a checkout that has its own `.git`: otherwise git walks up into this plugin's
+// repository and the fetch below would go to the plugin's own remote.
+const isRepo = await stat(join(checkout, '.git')).then(
+  () => true,
+  () => false
+);
+const head = isRepo ? await git(checkout, 'rev-parse', 'HEAD').catch(() => '') : '';
 if (head !== pin.commit) {
-  if (!head) {
+  if (!isRepo) {
     await rm(checkout, { recursive: true, force: true });
     await mkdir(checkout, { recursive: true });
     await git(checkout, 'init', '-q');
