@@ -46,7 +46,13 @@ if (head !== pin.commit) {
     await git(checkout, 'init', '-q');
     await git(checkout, 'remote', 'add', 'origin', pin.repository);
   }
-  await git(checkout, 'fetch', '-q', '--depth', '1', 'origin', pin.commit);
+  // Fetch the tag, not the bare commit: GitHub can refuse a by-SHA fetch ("not our ref").
+  // The tag is then held to the pinned commit, so a moved tag fails instead of vendoring other code.
+  await git(checkout, 'fetch', '-q', '--depth', '1', 'origin', `refs/tags/${pin.tag}`);
+  const fetched = await git(checkout, 'rev-parse', 'FETCH_HEAD^{commit}');
+  if (fetched !== pin.commit) {
+    throw new Error(`tag ${pin.tag} is ${fetched}, not the pinned commit ${pin.commit}`);
+  }
   await git(checkout, 'checkout', '-q', pin.commit);
 }
 
