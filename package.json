@@ -11,6 +11,7 @@
     "build:checksums": "bun run scripts/build.ts --checksums",
     "type-check": "tsc --noEmit",
     "test": "bun test ./src",
+    "test:conformance": "bun test ./src/conformance.test.ts",
     "vendor": "bun run scripts/vendor-contract.ts",
     "vendor:check": "bun run scripts/vendor-contract.ts --check"
   },
